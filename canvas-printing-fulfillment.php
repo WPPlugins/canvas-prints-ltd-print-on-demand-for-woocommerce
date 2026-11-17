@@ -3,7 +3,7 @@
  * Plugin Name: Canvas Prints Ltd. Print-on-Demand for WooCommerce
  * Plugin URI: https://www.canvasprintscalgary.com/art-dropshipping
  * Description: Create and fulfill custom canvas print-on-demand products in WooCommerce with automated orders, shipping, and tracking.
- * Version: 1.10.0
+ * Version: 1.10.1
  * Requires at least: 6.2
  * Requires PHP: 8.1
  * Requires Plugins: woocommerce
@@ -140,11 +140,7 @@ final class CPLPOD_Print_On_Demand
     {
         register_setting('cplpod_print_on_demand_settings', self::OPTION_API_URL, [
             'sanitize_callback' => static function ($value): string {
-                $host = strtolower((string) wp_parse_url(esc_url_raw((string) $value), PHP_URL_HOST));
-
-                return in_array($host, ['canvasprintsusa.com', 'www.canvasprintsusa.com'], true)
-                    ? self::OPTION_API_URL_US
-                    : self::OPTION_API_URL_DEFAULT;
+                return self::canonical_api_url((string) $value) ?: self::OPTION_API_URL_DEFAULT;
             },
         ]);
         register_setting('cplpod_print_on_demand_settings', self::OPTION_API_KEY, ['sanitize_callback' => 'sanitize_text_field']);
@@ -159,9 +155,7 @@ final class CPLPOD_Print_On_Demand
             ? $this->request('GET', '/status')
             : ['status' => __('Not connected. Choose the pricing market and paste the API key supplied by Canvas Prints.', 'canvas-prints-ltd-print-on-demand-for-woocommerce')];
         $market = $this->market();
-        $accountUrl = $market === 'US'
-            ? 'https://www.canvasprintsusa.com/customer/dropshipping'
-            : 'https://www.canvasprintscalgary.com/customer/dropshipping';
+        $accountUrl = str_replace('/api/partner/v1', '/customer/dropshipping', $this->api_url());
         ?>
         <div class="wrap">
             <h1><?php esc_html_e('Canvas Prints Ltd. Print-on-Demand', 'canvas-prints-ltd-print-on-demand-for-woocommerce'); ?></h1>
@@ -193,6 +187,14 @@ final class CPLPOD_Print_On_Demand
                         </td>
                     </tr>
                     <tr>
+                        <th scope="row"><label for="cplpod_api_url"><?php esc_html_e('Canvas account site', 'canvas-prints-ltd-print-on-demand-for-woocommerce'); ?></label></th>
+                        <td><select id="cplpod_api_url" name="<?php echo esc_attr(self::OPTION_API_URL); ?>">
+                        <?php foreach (['canvasprintscalgary.com' => __('Calgary (Canada)', 'canvas-prints-ltd-print-on-demand-for-woocommerce'), 'canvasprintsedmonton.com' => __('Edmonton (Canada)', 'canvas-prints-ltd-print-on-demand-for-woocommerce'), 'canvasprintstoronto.ca' => __('Toronto (Canada)', 'canvas-prints-ltd-print-on-demand-for-woocommerce'), 'canvasprintsvancouver.ca' => __('Vancouver (Canada)', 'canvas-prints-ltd-print-on-demand-for-woocommerce'), 'canvasprintsusa.com' => __('USA', 'canvas-prints-ltd-print-on-demand-for-woocommerce')] as $site => $label): $endpoint = 'https://www.' . $site . '/api/partner/v1'; ?>
+                            <option value="<?php echo esc_attr($endpoint); ?>" <?php selected($this->api_url(), $endpoint); ?>><?php echo esc_html($label); ?></option>
+                        <?php endforeach; ?>
+                        </select><p class="description"><?php esc_html_e('Choose the same Canvas Prints site where you created this store API key. An Edmonton key needs the Edmonton site.', 'canvas-prints-ltd-print-on-demand-for-woocommerce'); ?></p></td>
+                    </tr>
+                    <tr>
                         <th scope="row"><label for="cplpod_api_key"><?php esc_html_e('API Key', 'canvas-prints-ltd-print-on-demand-for-woocommerce'); ?></label></th>
                         <td><input id="cplpod_api_key" name="<?php echo esc_attr(self::OPTION_API_KEY); ?>" type="password" class="regular-text" value="<?php echo esc_attr($this->api_key()); ?>"></td>
                     </tr>
@@ -203,6 +205,20 @@ final class CPLPOD_Print_On_Demand
                     </a>
                 </p>
                 <p class="description"><?php esc_html_e('This is your account home market. Buyer delivery country does not switch your Canvas price list. To move the business to another market later, disconnect and create a new connection on the matching Canvas Prints site.', 'canvas-prints-ltd-print-on-demand-for-woocommerce'); ?></p>
+                <script>
+                document.addEventListener('DOMContentLoaded', function () {
+                    var market = document.getElementById('cplpod_market');
+                    var site = document.getElementById('cplpod_api_url');
+                    if (!market || !site) return;
+                    function syncMarket() { market.value = site.value.indexOf('canvasprintsusa.com') !== -1 ? 'US' : 'CA'; }
+                    syncMarket();
+                    site.addEventListener('change', syncMarket);
+                    market.addEventListener('change', function () {
+                        if (market.value === 'US') site.value = 'https://www.canvasprintsusa.com/api/partner/v1';
+                        else if (site.value.indexOf('canvasprintsusa.com') !== -1) site.value = 'https://www.canvasprintscalgary.com/api/partner/v1';
+                    });
+                });
+                </script>
                 <?php submit_button(__('Save connection', 'canvas-prints-ltd-print-on-demand-for-woocommerce')); ?>
             </form>
             <h2><?php esc_html_e('Connection', 'canvas-prints-ltd-print-on-demand-for-woocommerce'); ?></h2>
@@ -349,11 +365,11 @@ final class CPLPOD_Print_On_Demand
             return;
         }
 
-        wp_register_style('cplpod-print-on-demand-preview', false, [], '1.10.0');
+        wp_register_style('cplpod-print-on-demand-preview', false, [], '1.10.1');
         wp_enqueue_style('cplpod-print-on-demand-preview');
         wp_add_inline_style('cplpod-print-on-demand-preview', $this->preview_css());
 
-        wp_register_script('cplpod-print-on-demand-preview', false, [], '1.10.0', true);
+        wp_register_script('cplpod-print-on-demand-preview', false, [], '1.10.1', true);
         wp_enqueue_script('cplpod-print-on-demand-preview');
         wp_add_inline_script('cplpod-print-on-demand-preview', $this->preview_js());
     }
@@ -1076,14 +1092,18 @@ final class CPLPOD_Print_On_Demand
                 )
             );
         }
-        $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
-        if (!in_array($host, ['canvasprintscalgary.com', 'www.canvasprintscalgary.com', 'canvasprintsusa.com', 'www.canvasprintsusa.com'], true)) {
-            return $this->market() === 'US' ? self::OPTION_API_URL_US : self::OPTION_API_URL_DEFAULT;
-        }
+        return self::canonical_api_url($url)
+            ?: ($this->market() === 'US' ? self::OPTION_API_URL_US : self::OPTION_API_URL_DEFAULT);
+    }
 
-        return in_array($host, ['canvasprintsusa.com', 'www.canvasprintsusa.com'], true)
-            ? self::OPTION_API_URL_US
-            : self::OPTION_API_URL_DEFAULT;
+    private static function canonical_api_url(string $url): string
+    {
+        $parts = wp_parse_url(trim($url));
+        if (!is_array($parts) || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['port'])) return '';
+        $host = preg_replace('/^www\./', '', strtolower((string) ($parts['host'] ?? '')));
+        if (!in_array($host, ['canvasprintscalgary.com', 'canvasprintsedmonton.com', 'canvasprintstoronto.ca', 'canvasprintsvancouver.ca', 'canvasprintsusa.com'], true)) return '';
+        return 'https://www.' . $host . '/api/partner/v1';
     }
 
     private function market(): string

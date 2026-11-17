@@ -4,7 +4,7 @@ Tags: print on demand, canvas printing, woocommerce fulfillment, dropshipping, p
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.10.0
+Stable tag: 1.10.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -49,10 +49,15 @@ An active Canvas Prints dropshipping account, a saved billing method and a separ
 3. In your Canvas Prints account, open Dropshipping and add the store's exact HTTPS address.
 4. Create and immediately copy the store API key.
 5. In WordPress, open WooCommerce > Canvas Print-on-Demand.
-6. Confirm the automatically detected Canada or United States pricing market, paste the matching key and save.
+6. Select the exact Canvas account site where the key was created (Calgary, Edmonton, Toronto, Vancouver or USA), paste the current store key and save. Canada alone does not identify which site owns the connection.
 7. Confirm the Connection section reports an active connection.
 
 == Frequently Asked Questions ==
+
+= I have an Edmonton key but the connection says unauthorized. What should I do? =
+
+Update to version 1.10.1 or later. In WooCommerce > Canvas Print-on-Demand, select Edmonton under Canvas account site, paste the current key from your Edmonton Dropshipping account and save. Previous versions routed all Canadian keys to Calgary. You do not need to disconnect or move the store to another Canvas account.
+
 
 = Can one account connect multiple WooCommerce stores? =
 
@@ -80,11 +85,14 @@ Canvas Prints Ltd. provides print-on-demand production and delivery for connecte
 
 == External services ==
 
-This plugin connects to the Canadian Canvas Prints fulfillment API at https://www.canvasprintscalgary.com/api/partner/v1 or the U.S. Canvas Prints fulfillment API at https://www.canvasprintsusa.com/api/partner/v1 according to the merchant-selected fulfillment pricing market. It sends the connected store URL, paid-order identifiers, canvas configuration, production image URL, delivery contact and address, and fulfillment totals needed to validate, charge and produce the order. It receives connection, catalog, validation, order, billing and fulfillment status responses.
+This plugin connects only to the selected Canvas account site: https://www.canvasprintscalgary.com/api/partner/v1, https://www.canvasprintsedmonton.com/api/partner/v1, https://www.canvasprintstoronto.ca/api/partner/v1, https://www.canvasprintsvancouver.ca/api/partner/v1 or https://www.canvasprintsusa.com/api/partner/v1. Select the same site where the store API key was created; Canadian sites use CAD and the USA site uses USD. It sends the connected store URL, paid-order identifiers, canvas configuration, production image URL, delivery contact and address, and fulfillment totals needed to validate, charge and produce the order. It receives connection, catalog, validation, order, billing and fulfillment status responses.
 
 The service is provided by Canvas Prints Ltd. Review the service privacy policy at https://www.canvasprintscalgary.com/canvas-prints-privacy-policy and terms at https://www.canvasprintscalgary.com/canvas-prints-terms before connecting a store.
 
 == Changelog ==
+
+= 1.10.1 =
+* Select the exact Canvas account site, including Edmonton, Toronto and Vancouver, without silently switching its API key to Calgary.
 
 = 1.10.0 =
 * Adopted the distinctive Canvas Prints Ltd. product name and WordPress.org slug.
