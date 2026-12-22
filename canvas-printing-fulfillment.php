@@ -3,7 +3,7 @@
  * Plugin Name: Canvas Prints Ltd. Print-on-Demand for WooCommerce
  * Plugin URI: https://www.canvasprintscalgary.com/art-dropshipping
  * Description: Create and fulfill custom canvas print-on-demand products in WooCommerce with automated orders, shipping, and tracking.
- * Version: 1.10.1
+ * Version: 1.11.0
  * Requires at least: 6.2
  * Requires PHP: 8.1
  * Requires Plugins: woocommerce
@@ -40,6 +40,9 @@ final class CPLPOD_Print_On_Demand
     private const META_ENABLED = '_cplpod_enabled';
     private const META_IMAGE_MODE = '_cplpod_image_mode';
     private const META_ALLOWED_SIZES = '_cplpod_allowed_sizes';
+    private const PRIVATE_MODE = 'canvas_private_v1';
+    private const META_PRIVATE = '_cplpod_private_artwork';
+    private const META_REF = '_cplpod_artwork_ref';
     private const META_ARTWORK_URL = '_cplpod_artwork_url';
     private const META_DEFAULT_SIZE = '_cplpod_default_size';
     private const ORDER_META_SENT = '_cplpod_fulfillment_order_id';
@@ -58,7 +61,7 @@ final class CPLPOD_Print_On_Demand
         add_action('woocommerce_admin_process_product_object', [$this, 'save_product_fields']);
         add_action('woocommerce_before_add_to_cart_button', [$this, 'render_upload_field']);
         add_action('wp_enqueue_scripts', [$this, 'enqueue_preview_assets']);
-        add_filter('woocommerce_add_to_cart_validation', [$this, 'validate_upload'], 10, 3);
+        add_filter('woocommerce_add_to_cart_validation', [$this, 'validate_upload'], 10, 4);
         add_filter('woocommerce_add_cart_item_data', [$this, 'attach_cart_item_data'], 10, 3);
         add_action('woocommerce_checkout_create_order_line_item', [$this, 'attach_order_line_meta'], 10, 4);
         add_filter('woocommerce_package_rates', [$this, 'canvas_shipping_rates'], 90, 2);
@@ -229,6 +232,11 @@ final class CPLPOD_Print_On_Demand
 
     public function render_product_fields(): void
     {
+        global $product_object;
+        if ($product_object instanceof WC_Product && $product_object->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE) {
+            echo '<div class="options_group"><p>' . esc_html__('Production artwork is stored privately at Canvas Prints. Manage print options in Product Studio.', 'canvas-prints-ltd-print-on-demand-for-woocommerce') . '</p></div>';
+            return;
+        }
         echo '<div class="options_group">';
         woocommerce_wp_checkbox([
             'id' => self::META_ENABLED,
@@ -274,6 +282,7 @@ final class CPLPOD_Print_On_Demand
             return;
         }
 
+        if ($product->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE) return;
         $product->update_meta_data(self::META_ENABLED, isset($_POST[self::META_ENABLED]) ? 'yes' : 'no');
         $product->update_meta_data(self::META_IMAGE_MODE, sanitize_text_field(wp_unslash($_POST[self::META_IMAGE_MODE] ?? 'customer_upload')));
         $product->update_meta_data(self::META_ALLOWED_SIZES, sanitize_text_field(wp_unslash($_POST[self::META_ALLOWED_SIZES] ?? '')));
@@ -365,16 +374,16 @@ final class CPLPOD_Print_On_Demand
             return;
         }
 
-        wp_register_style('cplpod-print-on-demand-preview', false, [], '1.10.1');
+        wp_register_style('cplpod-print-on-demand-preview', false, [], '1.11.0');
         wp_enqueue_style('cplpod-print-on-demand-preview');
         wp_add_inline_style('cplpod-print-on-demand-preview', $this->preview_css());
 
-        wp_register_script('cplpod-print-on-demand-preview', false, [], '1.10.1', true);
+        wp_register_script('cplpod-print-on-demand-preview', false, [], '1.11.0', true);
         wp_enqueue_script('cplpod-print-on-demand-preview');
         wp_add_inline_script('cplpod-print-on-demand-preview', $this->preview_js());
     }
 
-    public function validate_upload(bool $passed, int $product_id, int $quantity): bool
+    public function validate_upload(bool $passed, int $product_id, int $quantity, int $variation_id = 0): bool
     {
         $product = wc_get_product($product_id);
         $product = $this->configuration_product($product);
@@ -388,6 +397,14 @@ final class CPLPOD_Print_On_Demand
         if (!wp_verify_nonce($nonce, 'cplpod_print_on_demand_add_to_cart')) {
             wc_add_notice('Your product form expired. Refresh the page and try again.', 'error');
             return false;
+        }
+
+        if ($product->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE) {
+            if (!$this->private_variant($product, $variation_id)) {
+                wc_add_notice(__('Choose an available canvas option or contact the store.', 'canvas-prints-ltd-print-on-demand-for-woocommerce'), 'error');
+                return false;
+            }
+            return $passed;
         }
 
         $customerUpload = $this->customer_upload_file();
@@ -420,6 +437,18 @@ final class CPLPOD_Print_On_Demand
         return $passed && $validation['errors'] === [];
     }
 
+    private function private_variant(WC_Product $product, int $variationId): ?WC_Product
+    {
+        $variant = $product;
+        if ($product->is_type('variable')) {
+            $variant = $variationId ? wc_get_product($variationId) : null;
+            if (!$variant instanceof WC_Product_Variation || (int) $variant->get_parent_id() !== (int) $product->get_id()) return null;
+        } elseif ($variationId) {
+            return null;
+        }
+        return preg_match('/^[a-f0-9]{64}$/D', (string) $variant->get_meta(self::META_REF)) ? $variant : null;
+    }
+
     public function attach_cart_item_data(array $cart_item_data, int $product_id, int $variation_id): array
     {
         $product = wc_get_product($variation_id ?: $product_id);
@@ -433,6 +462,22 @@ final class CPLPOD_Print_On_Demand
             ? sanitize_text_field(wp_unslash($_POST['cplpod_add_to_cart_nonce']))
             : '';
         if (!wp_verify_nonce($nonce, 'cplpod_print_on_demand_add_to_cart')) {
+            return $cart_item_data;
+        }
+
+        if ($product->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE) {
+            $choice = $this->private_variant($product, $variation_id);
+            if (!$choice) throw new Exception(esc_html__('This canvas option is unavailable.', 'canvas-prints-ltd-print-on-demand-for-woocommerce'));
+            // Freeze the choice at add-to-cart time. Never substitute the featured image or user-supplied size.
+            $cart_item_data['cplpod_artwork_ref'] = (string) $choice->get_meta(self::META_REF);
+            $cart_item_data['cplpod_template'] = (int) $product->get_meta('_cplpod_canvas_template_id');
+            $cart_item_data['cplpod_selected_size'] = (string) $choice->get_meta('_cplpod_size');
+            $cart_item_data['cplpod_style'] = (string) $choice->get_meta('_cplpod_style');
+            $cart_item_data['cplpod_edge_style'] = (string) $choice->get_meta('_cplpod_edge_style');
+            $cart_item_data['cplpod_edge_color'] = (string) $choice->get_meta('_cplpod_edge_color');
+            $cart_item_data['cplpod_frame_depth'] = '1.5';
+            $cart_item_data['cplpod_crop_x'] = $cart_item_data['cplpod_crop_y'] = '0';
+            $cart_item_data['cplpod_crop_scale'] = '1';
             return $cart_item_data;
         }
 
@@ -531,7 +576,10 @@ final class CPLPOD_Print_On_Demand
 
     public function attach_order_line_meta(WC_Order_Item_Product $item, string $cart_item_key, array $values, WC_Order $order): void
     {
-        if (!empty($values['cplpod_customer_image_url'])) {
+        if (!empty($values['cplpod_artwork_ref'])) {
+            $item->add_meta_data(self::META_REF, sanitize_text_field($values['cplpod_artwork_ref']), true);
+            $item->add_meta_data('_cplpod_canvas_template_id', absint($values['cplpod_template']), true);
+        } elseif (!empty($values['cplpod_customer_image_url'])) {
             $item->add_meta_data('Canvas image URL', esc_url_raw($values['cplpod_customer_image_url']), true);
         }
 
@@ -554,6 +602,9 @@ final class CPLPOD_Print_On_Demand
         $product = $item->get_product();
         $product = $this->configuration_product($product);
         if ($product instanceof WC_Product && $product->get_meta(self::META_ENABLED) === 'yes') {
+            if ($product->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE && empty($values['cplpod_artwork_ref'])) {
+                throw new Exception(esc_html__('Please remove this canvas and choose its size again.', 'canvas-prints-ltd-print-on-demand-for-woocommerce'));
+            }
             $item->add_meta_data('_cplpod_fulfillment_enabled', 'yes', true);
             $item->add_meta_data('_cplpod_allowed_sizes', (string) $product->get_meta(self::META_ALLOWED_SIZES), true);
             $item->add_meta_data('_cplpod_image_mode', (string) $product->get_meta(self::META_IMAGE_MODE), true);
@@ -618,7 +669,10 @@ final class CPLPOD_Print_On_Demand
                 'width' => $width,
                 'height' => $height,
                 'quantity' => $line_item->get_quantity(),
-                'image_url' => (string) $line_item->get_meta('Canvas image URL'),
+                ...($line_item->get_meta(self::META_REF) !== '' ? [
+                    'artwork_ref' => (string) $line_item->get_meta(self::META_REF),
+                    'studio_template' => (int) $line_item->get_meta('_cplpod_canvas_template_id'),
+                ] : ['image_url' => (string) $line_item->get_meta('Canvas image URL')]),
                 'image_width' => (int) $line_item->get_meta('Canvas image width'),
                 'image_height' => (int) $line_item->get_meta('Canvas image height'),
                 'customization' => [
@@ -777,13 +831,14 @@ final class CPLPOD_Print_On_Demand
         try {
             $product = wc_get_product(absint($request['id']));
             if (!$product instanceof WC_Product) throw new RuntimeException('WooCommerce product not found.');
+            if ($product->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE) throw new RuntimeException('Manage this private product in Canvas Prints Studio.');
             $rows = array_values((array) (($request->get_json_params()['variants'] ?? [])));
             if ($rows === []) throw new RuntimeException('No product variants were mapped.');
             $allowedSizes = []; $defaultSize = '';
             foreach ($rows as $row) {
                 $variantId = absint($row['external_variant_id'] ?? 0);
                 $target = $variantId === $product->get_id() ? $product : wc_get_product($variantId);
-                if (!$target instanceof WC_Product || ($target instanceof WC_Product_Variation && $target->get_parent_id() !== $product->get_id())) throw new RuntimeException('A selected WooCommerce variation does not belong to this product.');
+                if (!$target instanceof WC_Product || ($variantId !== $product->get_id() && (!$target instanceof WC_Product_Variation || $target->get_parent_id() !== $product->get_id()))) throw new RuntimeException('A selected WooCommerce variation does not belong to this product.');
                 $size = sanitize_text_field((string) ($row['size'] ?? ''));
                 if (!preg_match('/^\d+x\d+$/', $size)) throw new RuntimeException('A mapped Canvas size is invalid.');
                 $artworkUrl = esc_url_raw((string) ($row['artwork_url'] ?? ''));
@@ -878,7 +933,8 @@ final class CPLPOD_Print_On_Demand
     {
         try {
             $payload = $request->get_json_params();
-            if (!is_array($payload) || empty($payload['template_id']) || empty($payload['title']) || empty($payload['artwork_url']) || empty($payload['variants'])) {
+            $private = ($payload['artwork_mode'] ?? '') === self::PRIVATE_MODE;
+            if (!is_array($payload) || empty($payload['template_id']) || empty($payload['title']) || (!$private && empty($payload['artwork_url'])) || empty($payload['variants'])) {
                 throw new RuntimeException('Canvas sent an incomplete product.');
             }
             $payloadCurrency = strtoupper(sanitize_text_field((string) ($payload['currency'] ?? '')));
@@ -896,6 +952,19 @@ final class CPLPOD_Print_On_Demand
                 'meta_key' => '_cplpod_canvas_template_id', 'meta_value' => (string) $templateId,
             ]);
             $variantRows = array_values((array) $payload['variants']);
+            if ($private) {
+                if (isset($payload['artwork_url']) || isset($payload['artwork_urls']) || empty($payload['mockup_urls'])) {
+                    throw new RuntimeException('Expected private artwork references and a storefront preview.');
+                }
+                foreach ($variantRows as $row) {
+                    if (!is_array($row) || !preg_match('/^[a-f0-9]{64}$/D', (string) ($row['artwork_ref'] ?? ''))
+                        || isset($row['artwork_url']) || isset($row['artwork_path']) || empty($row['style_id'])
+                        || !preg_match('/^\d{1,3}x\d{1,3}$/D', (string) ($row['size'] ?? ''))
+                        || !in_array($row['wrap'] ?? '', ['mirror','blur','color','image'], true)) {
+                        throw new RuntimeException('Private artwork is missing for a canvas option.');
+                    }
+                }
+            }
             $sizeOptions = array_values(array_unique(array_map(static fn ($variant): string => sanitize_text_field((string) ($variant['size'] ?? '')), $variantRows)));
             $styleOptions = array_values(array_unique(array_map(static fn ($variant): string => sanitize_text_field((string) ($variant['style_name'] ?? '')), $variantRows)));
             $varySize = count($sizeOptions) > 1;
@@ -903,6 +972,9 @@ final class CPLPOD_Print_On_Demand
             $isVariable = $varySize || $varyStyle;
             $existingId = $existing ? (int) $existing[0] : 0;
             $oldProduct = $existingId ? wc_get_product($existingId) : null;
+            if ($oldProduct instanceof WC_Product && $private !== ($oldProduct->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE)) {
+                throw new RuntimeException('This listing uses a different artwork source. Create a new Studio product.');
+            }
             if ($oldProduct instanceof WC_Product_Variable) {
                 foreach ($oldProduct->get_children() as $childId) {
                     $child = wc_get_product($childId);
@@ -916,7 +988,7 @@ final class CPLPOD_Print_On_Demand
                 $product = $isVariable ? new WC_Product_Variable() : new WC_Product_Simple();
             }
 
-            $artworkId = $this->import_canvas_image((string) $payload['artwork_url'], sanitize_text_field((string) $payload['title']) . ' production artwork');
+            $artworkId = $private ? 0 : $this->import_canvas_image((string) $payload['artwork_url'], sanitize_text_field((string) $payload['title']) . ' production artwork');
             $publicationStatus = ($payload['status'] ?? 'draft') === 'publish' ? 'publish' : 'draft';
             $product->set_name(sanitize_text_field((string) $payload['title']));
             $product->set_status($publicationStatus);
@@ -934,8 +1006,14 @@ final class CPLPOD_Print_On_Demand
             $product->update_meta_data('_cplpod_canvas_template_id', $templateId);
             $product->update_meta_data(self::META_ENABLED, 'yes');
             $product->update_meta_data(self::META_IMAGE_MODE, 'merchant_artwork');
-            $product->update_meta_data(self::META_ARTWORK_URL, (string) wp_get_attachment_url($artworkId));
-            $product->update_meta_data('_cplpod_artwork_attachment_id', $artworkId);
+            if ($private) {
+                $product->update_meta_data(self::META_PRIVATE, self::PRIVATE_MODE);
+                if ($isVariable) $product->delete_meta_data(self::META_REF);
+                else $product->update_meta_data(self::META_REF, $variantRows[0]['artwork_ref']);
+            } else {
+                $product->update_meta_data(self::META_ARTWORK_URL, (string) wp_get_attachment_url($artworkId));
+                $product->update_meta_data('_cplpod_artwork_attachment_id', $artworkId);
+            }
             $product->update_meta_data(self::META_ALLOWED_SIZES, implode(',', array_map('sanitize_text_field', (array) ($payload['sizes'] ?? []))));
             $product->update_meta_data(self::META_DEFAULT_SIZE, sanitize_text_field((string) (($payload['sizes'][0] ?? ''))));
 
@@ -963,7 +1041,7 @@ final class CPLPOD_Print_On_Demand
             }
             $productId = $product->save();
 
-            $variantArtworkIds = [(string) $payload['artwork_url'] => $artworkId];
+            $variantArtworkIds = $private ? [] : [(string) $payload['artwork_url'] => $artworkId];
             foreach ($isVariable ? $variantRows : [] as $variantData) {
                 $variation = new WC_Product_Variation();
                 $variation->set_parent_id($productId); $variation->set_status('publish');
@@ -979,7 +1057,9 @@ final class CPLPOD_Print_On_Demand
                 $variation->update_meta_data('_cplpod_edge_color', sanitize_hex_color((string) ($variantData['wrap_color'] ?? '')) ?: '#ffffff');
                 $variation->update_meta_data('_cplpod_merchant_cost_cad', wc_format_decimal((string) ($variantData['canvas_cost_cad'] ?? $variantData['canvas_cost'] ?? '0')));
                 $variantArtworkUrl = esc_url_raw((string) ($variantData['artwork_url'] ?? ''));
-                if ($variantArtworkUrl !== '' && $variantArtworkUrl !== (string) $payload['artwork_url']) {
+                if ($private) {
+                    $variation->update_meta_data(self::META_REF, $variantData['artwork_ref']);
+                } elseif ($variantArtworkUrl !== '' && $variantArtworkUrl !== (string) $payload['artwork_url']) {
                     if (!isset($variantArtworkIds[$variantArtworkUrl])) $variantArtworkIds[$variantArtworkUrl] = $this->import_canvas_image($variantArtworkUrl, sanitize_text_field((string) $payload['title']) . ' ' . sanitize_text_field((string) $variantData['size']) . ' production artwork');
                     $variantArtworkId = (int) $variantArtworkIds[$variantArtworkUrl];
                     $variation->update_meta_data(self::META_ARTWORK_URL, (string) wp_get_attachment_url($variantArtworkId));
@@ -1006,7 +1086,7 @@ final class CPLPOD_Print_On_Demand
                 $product = wc_get_product($productId); $product->set_image_id($mockupIds[0]); $product->set_gallery_image_ids(array_slice($mockupIds, 1)); $product->save();
             }
             wc_delete_product_transients($productId);
-            return new WP_REST_Response(['ok' => true, 'product_id' => $productId, 'status' => $publicationStatus, 'variations' => $isVariable ? count($variantRows) : 0, 'edit_url' => admin_url('post.php?post=' . $productId . '&action=edit')], 201);
+            return new WP_REST_Response(['ok' => true, 'artwork_mode' => $private ? self::PRIVATE_MODE : 'media', 'product_id' => $productId, 'status' => $publicationStatus, 'variations' => $isVariable ? count($variantRows) : 0, 'edit_url' => admin_url('post.php?post=' . $productId . '&action=edit')], 201);
         } catch (Throwable $e) {
             return new WP_REST_Response(['ok' => false, 'message' => $e->getMessage()], 422);
         }
@@ -1147,6 +1227,9 @@ final class CPLPOD_Print_On_Demand
 
     private function merchant_artwork_data(WC_Product $product): array
     {
+        if ($product->get_meta(self::META_PRIVATE) === self::PRIVATE_MODE || $product->get_meta(self::META_REF)) {
+            return ['url' => '', 'width' => 0, 'height' => 0];
+        }
         $url = esc_url_raw((string) $product->get_meta(self::META_ARTWORK_URL));
         $attachmentId = $url !== '' ? attachment_url_to_postid($url) : (int) $product->get_image_id();
         if ($url === '' && $attachmentId > 0) {

@@ -34,10 +34,10 @@ final class CPLPOD_Print_On_Demand_Artwork_Wizard
         }
 
         wp_enqueue_media();
-        wp_register_style('cplpod-print-on-demand-artwork-wizard', false, [], '1.10.0');
+        wp_register_style('cplpod-print-on-demand-artwork-wizard', false, [], '1.11.0');
         wp_enqueue_style('cplpod-print-on-demand-artwork-wizard');
         wp_add_inline_style('cplpod-print-on-demand-artwork-wizard', $this->css());
-        wp_register_script('cplpod-print-on-demand-artwork-wizard', false, ['jquery'], '1.10.0', true);
+        wp_register_script('cplpod-print-on-demand-artwork-wizard', false, ['jquery'], '1.11.0', true);
         wp_enqueue_script('cplpod-print-on-demand-artwork-wizard');
         wp_add_inline_script('cplpod-print-on-demand-artwork-wizard', $this->javascript());
     }
