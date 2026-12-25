@@ -4,7 +4,7 @@ Tags: print on demand, canvas printing, woocommerce fulfillment, dropshipping, p
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.11.0
+Stable tag: 1.12.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -77,7 +77,7 @@ The fulfillment order stays on hold and is not released to production.
 
 = Where does Studio store print files? =
 
-For new products sent from Canvas Prints Studio with private artwork, WordPress stores storefront previews and a reference for each variant. The plugin sends the reference, Studio product ID, size and edge with the order to Canvas Prints for fulfillment. Edit the print file in Studio. Store previews cannot be used to fulfill these products. Existing listings, manually linked products and shopper uploads keep their previous file handling. This update does not remove any WordPress media.
+For new products sent from Canvas Prints Studio with private artwork, WordPress stores storefront previews and a reference for each variant. The plugin sends the reference, Studio product ID, size and edge with the order to Canvas Prints for fulfillment. Edit the print file in Studio. Store previews cannot be used to fulfill these products. New links to existing listings also use private references. Older links and shopper uploads keep their previous file handling. This update does not remove any WordPress media.
 
 = Does the plugin support customer photo uploads? =
 
@@ -94,6 +94,9 @@ This plugin connects only to the selected Canvas account site: https://www.canva
 The service is provided by Canvas Prints Ltd. Review the service privacy policy at https://www.canvasprintscalgary.com/canvas-prints-privacy-policy and terms at https://www.canvasprintscalgary.com/canvas-prints-terms before connecting a store.
 
 == Changelog ==
+
+= 1.12.0 =
+* Newly linked WooCommerce listings use private print files at Canvas Prints. Existing links stay unchanged.
 
 = 1.11.0 =
 
